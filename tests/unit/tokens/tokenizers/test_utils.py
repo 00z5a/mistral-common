@@ -213,6 +213,50 @@ def test_download_tokenizer_from_hf_hub_offline_fallback_uses_cache_dir(
 
 
 @pytest.mark.usefixtures("empty_default_cache")
+@pytest.mark.parametrize(
+    ("cached_files", "expected_file"),
+    [
+        (["hf_weights/tekken.json"], "hf_weights/tekken.json"),
+        (["weights/native/tekken.json"], "weights/native/tekken.json"),
+        (["native/tokenizer.model.v3"], "native/tokenizer.model.v3"),
+        (["checkpoint-1/tekken.json", "tekken.json"], "tekken.json"),
+        (["original/tekken.json", "tokenizer.model.v3"], "tokenizer.model.v3"),
+        (["checkpoint-1/tokenizer.model.v3", "tokenizer.model.v3"], "tokenizer.model.v3"),
+    ],
+    ids=[
+        "subfolder",
+        "nested-subfolder",
+        "sentencepiece-subfolder",
+        "root-before-subfolder",
+        "root-sentencepiece-before-subfolder-tekken",
+        "root-before-same-name-in-subfolder",
+    ],
+)
+def test_download_tokenizer_from_hf_hub_local_files_only_finds_tokenizer_in_subfolder(
+    custom_cache: Path, cached_files: list[str], expected_file: str
+) -> None:
+    root_tokenizer = _cached_tokenizer_path(cache_dir=custom_cache)
+    root_tokenizer.unlink()
+    for file in cached_files:
+        cached_path = root_tokenizer.parent / file
+        cached_path.parent.mkdir(parents=True, exist_ok=True)
+        cached_path.write_text("{}")
+
+    tokenizer_path = download_tokenizer_from_hf_hub(repo_id=_REPO_ID, cache_dir=custom_cache, local_files_only=True)
+    assert Path(tokenizer_path) == root_tokenizer.parent / expected_file
+
+
+@pytest.mark.usefixtures("empty_default_cache")
+def test_list_local_hf_repo_files_skips_subfolders_when_root_has_tokenizer(custom_cache: Path) -> None:
+    snapshot = _cached_tokenizer_path(cache_dir=custom_cache).parent
+    (snapshot / "checkpoint-1").mkdir()
+    (snapshot / "checkpoint-1" / "tekken.json").write_text("{}")
+
+    files = list_local_hf_repo_files(repo_id=_REPO_ID, revision=None, cache_dir=custom_cache)
+    assert sorted(files) == ["checkpoint-1", "tekken.json"]
+
+
+@pytest.mark.usefixtures("empty_default_cache")
 def test_download_tokenizer_from_hf_hub_falls_back_to_cache_on_real_connection_error(
     custom_cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
